@@ -1,0 +1,572 @@
+---
+title: "ML2Project2Draft"
+output: word_document
+date: "2024-04-21"
+---
+
+```{r}
+df<-read.csv('heartdata.csv')
+str(df)
+#no missings
+#only 300 observations, dont want to use test/train split
+
+table(df$DEATH_EVENT)
+#Outcome is imbalanced so have to deal with that.
+
+library(ROSE)
+balanced.df<-ovun.sample(DEATH_EVENT~.,data=df,method = "over",seed=1)$data
+table(balanced.df$DEATH_EVENT)
+#203 to 188 better balanced compared to before, now we can work with this
+#Have to scale due to different units being used
+
+library(dplyr)
+
+WantToScaleColumns3<-select(balanced.df,time,age,creatinine_phosphokinase,ejection_fraction,platelets,serum_creatinine,serum_sodium)
+dontcare<-select(balanced.df,anaemia,diabetes,high_blood_pressure,sex,smoking,DEATH_EVENT)
+scaled_columns<-as.data.frame(apply(WantToScaleColumns3,2, function(x) (x-min(x))/(max(x)-min(x) )))
+fixed.df<-cbind(dontcare,scaled_columns)
+
+#scaled the columns.
+#No nearZeroVar columns which is good.
+
+#WantToScaleColumns<-balanced.df[,sapply(balanced.df,is.numeric)&!names(balanced.df)%in%c("time","anaemia","diabetes","high_blood_pressure","sex","smoking","DEATH_EVENT")]
+#WanttoScaleColumns2<-balanced.df[,sapply("age","creatinine_phosphokinase","ejection_fraction","platelets","serum_creatinine","serum_sodium")]
+
+#APRIL 25th
+#DO 80/20 SPLIT, READ JOURNAL, DR WANG HIS OWN PRESENTATION AS A TEMPLATE PLZ READ THIS TY
+
+
+```
+
+
+```{r}
+#histograms
+par(mfrow = c(2, 4))  # Adjust the layout for 8 variables
+for (col in names(fixed.df)) {
+  hist(fixed.df[[col]], main = paste("Histogram of", col), col = "lightblue", xlab = col)
+}
+par(mfrow = c(1, 1))  # Reset the plot layout
+
+summary(df$age)
+quantile(df$age, probs = c(0.25, 0.5, 0.75))
+#Half of the people are under 60 in this dataset.
+
+summary_stats <- sapply(fixed.df, function(x) {
+  c(Mean = mean(x, na.rm = TRUE),
+    Median = median(x, na.rm = TRUE),
+    SD = sd(x, na.rm = TRUE),
+    Min = min(x, na.rm = TRUE),
+    Max = max(x, na.rm = TRUE))
+})
+print(summary_stats)
+
+#want to make barplots for binary variables
+library(ggplot2)
+ggplot(fixed.df, aes(x = factor(smoking))) +
+  geom_bar(aes(fill = factor(smoking)), width = 0.5) +
+  labs(title = "Distribution of Smoking Status", x = "Smoking Status", y = "Count") +
+  scale_fill_manual(values = c("lightblue", "salmon"), labels = c("Non-Smoker", "Smoker")) +
+  theme_minimal()
+
+ggplot(fixed.df, aes(x = factor(anaemia))) +
+  geom_bar(aes(fill = factor(anaemia)), width = 0.5) +
+  labs(title = "Distribution of Anaemia status", x = "Anaemia Status", y = "Count") +
+  scale_fill_manual(values = c("lightblue", "salmon"), labels = c("No Anaemia", "Anaemia")) +
+  theme_minimal()
+
+ggplot(fixed.df, aes(x = factor(diabetes))) +
+  geom_bar(aes(fill = factor(diabetes)), width = 0.5) +
+  labs(title = "Distribution of diabetes status", x = "Diabetes Status", y = "Count") +
+  scale_fill_manual(values = c("lightblue", "salmon"), labels = c("No Diabetes", "Diabetes")) +
+  theme_minimal()
+
+ggplot(fixed.df, aes(x = factor(high_blood_pressure))) +
+  geom_bar(aes(fill = factor(high_blood_pressure)), width = 0.5) +
+  labs(title = "Distribution of high blood pressure status", x = "high blood pressure status", y = "Count") +
+  scale_fill_manual(values = c("lightblue", "salmon"), labels = c("No HBP", "HBP")) +
+  theme_minimal()
+
+ggplot(fixed.df, aes(x = factor(sex))) +
+  geom_bar(aes(fill = factor(sex)), width = 0.5) +
+  labs(title = "Distribution of sex", x = "sex", y = "Count") +
+  scale_fill_manual(values = c("lightblue", "salmon"), labels = c("Female", "Male")) +
+  theme_minimal()
+
+par(mfrow=c(2,3))
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$time)
+#scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$anaemia)
+#s#catter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$diabetes)
+#sc#atter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$high_blood_pressure)
+#scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$sex)
+#scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$smoking)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$age)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$creatinine_phosphokinase)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$ejection_fraction)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$platelets)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$serum_creatinine)
+scatter.smooth(x=fixed.df$DEATH_EVENT,y=fixed.df$serum_sodium)
+
+library(corrplot)
+#binarypredictors<-fixed.df[, !names(fixed.df)]
+#numeric.fixed.df<-df[,!names(fixed.df) %in% c("anaemia","diabetes","high_blood_pressure ","sex","smoking")]
+#numeric.df<-df[,!names(fixed.df) %in% c("anaemia","diabetes","high_blood_pressure","sex","smoking")]
+#c<-cor(fixed.df)
+#corrplot(c,method = "number")
+#The correlation we see is a  "high" number is -.53 with it being the correlation btwn Time &
+#death event. What this tells us is that as more time (Follow up appt) increases,
+#the more likely death event is to occur. The next one is smoking and sex with a .47
+#correlation. We will plot to see the ratio of males & females that smoke & dont smoke.
+
+#fixed.df$sex <- factor(fixed.df$sex, levels = c(0, 1), labels = c("Female", "Male"))
+
+ggplot(fixed.df, aes(x = sex, fill = smoking)) +
+  geom_bar(position = "dodge", color = "black", stat = "count") +
+  facet_wrap(~smoking, nrow = 1) +
+  ggtitle("Distribution of Sex by Smoking Status") +
+  xlab("Sex") +
+  ylab("Count") +
+  scale_x_discrete(labels = c("Female", "Male")) +
+  theme_minimal()+
+  theme(legend.position = "none")
+
+#fixed.df$anaemia <- factor(fixed.df$anaemia, levels = c(0, 1), labels = c("No Anaemia", "Anaemia"))
+ggplot(fixed.df, aes(x=anaemia, fill=DEATH_EVENT)) +
+  geom_bar(position = "dodge", color = "black", stat = "count") +
+  facet_wrap(~smoking, nrow = 1) +
+ggtitle("Distribution of Death by Anaemia status") +
+  xlab("Anaemia") +
+  ylab("Count") +
+  scale_x_discrete(labels = c("No Anaemia", "Anaemia")) +
+  theme_minimal()+
+  theme(legend.position = "none")
+
+
+#fixed.df$Diabetes <- factor(fixed.df$anaemia, levels = c(0, 1), labels = c("No Anaemia", "Anaemia"))
+ggplot(fixed.df, aes(x=anaemia, fill=DEATH_EVENT)) +
+  geom_bar(position = "dodge", color = "black", stat = "count") +
+  facet_wrap(~smoking, nrow = 1) +
+ggtitle("Distribution of Death by Anaemia status") +
+  xlab("Anaemia") +
+  ylab("Count") +
+  scale_x_discrete(labels = c("No Anaemia", "Anaemia")) +
+  theme_minimal()+
+  theme(legend.position = "none")
+
+# Repeat the above code for each predictor (diabetes, high_blood_pressure, sex, smoking)
+
+library(tidyr)
+# List of binary predictors
+binary_predictors <- c("anaemia", "diabetes", "high_blood_pressure", "sex", "smoking")
+
+
+
+
+par(mfrow=c(1,2))
+boxplot(fixed.df$time~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$age~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$creatinine_phosphokinase~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$ejection_fraction~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$platelets~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$serum_creatinine~fixed.df$DEATH_EVENT)
+boxplot(fixed.df$serum_sodium~fixed.df$DEATH_EVENT)
+
+
+
+
+#balanced.df$age<-log(balanced.df$age)
+#hist(df$age)
+#hist(balanced.df$age)
+
+#balanced.df$creatinine_phosphokinase<-log(balanced.df$creatinine_phosphokinase)
+#hist(balanced.df$creatinine_phosphokinase)
+#hist(df$creatinine_phosphokinase)
+
+library(ggplot2)
+par(mfrow=c(2,2))
+ggplot(fixed.df, aes(x = factor(anaemia), fill = factor(DEATH_EVENT))) + 
+  geom_bar(position = "dodge") +
+  labs(x = "Anaemia Status", y = "Count", fill = "DEATH_EVENT") +
+  ggtitle("Bar Plot of Anaemia vs. DEATH_EVENT")
+
+ggplot(fixed.df, aes(x = factor(diabetes), fill = factor(DEATH_EVENT))) + 
+  geom_bar(position = "dodge") +
+  labs(x = "Diabetes Status", y = "Count", fill = "DEATH_EVENT") +
+  ggtitle("Bar Plot of Diabetes vs. DEATH_EVENT")
+
+ggplot(fixed.df, aes(x = factor(high_blood_pressure), fill = factor(DEATH_EVENT))) + 
+  geom_bar(position = "dodge") +
+  labs(x = "HBP status", y = "Count", fill = "DEATH_EVENT") +
+  ggtitle("Bar Plot of HBP vs. DEATH_EVENT")
+
+ggplot(fixed.df, aes(x = factor(sex), fill = factor(DEATH_EVENT))) + 
+  geom_bar(position = "dodge") +
+  labs(x = "0-Female 1-Male", y = "Count", fill = "DEATH_EVENT") +
+  ggtitle("Sex vs. DEATH_EVENT")
+
+ggplot(fixed.df, aes(x = factor(smoking), fill = factor(DEATH_EVENT))) + 
+  geom_bar(position = "dodge") +
+  labs(x = "Smoking Status", y = "Count", fill = "DEATH_EVENT") +
+  ggtitle("Smoking vs. DEATH_EVENT")
+
+# Create scatter plot with smoothed line
+ggplot(df, aes(x = ejection_fraction, y = DEATH_EVENT)) +
+  geom_point() +  # Add points for each data point
+  geom_smooth(method = "loess", se = FALSE, color = "red") +  # Add smoothed line
+  labs(x = "Ejection Fraction", 
+       y = "Outcome (0: No death, 1: Death)",
+       title = "Scatter Plot of Ejection Fraction vs. DEATH_EVENT")
+
+```
+
+```{r}
+#Split data into training and testing sets 
+set.seed(1)
+split <- sample(1:nrow(fixed.df), 0.8 * nrow(fixed.df)) 
+heart.tr <- fixed.df[split, ]
+heart.te <- fixed.df[-split, ]
+```
+
+
+Logistic Regression
+```{r}
+set.seed(1)
+library(caret)
+full_model=glm(DEATH_EVENT~.,data=heart.tr,family = "binomial")
+summary(full_model)
+
+#Time, Anaemia, Age, Creatinine_Phosphokinase,Ejection Fraction, Creatinine & Sodium most important to this model from these results.
+
+#test_model=glm()
+```
+
+
+```{r}
+#Subset Selection
+set.seed(1)
+step(full_model, direction="both")
+step(full_model, direction="forward")
+step(full_model, direction="backward")
+boop = step(full_model, direction="both")
+boop1=step(full_model,direction="forward")
+
+library(car)
+vif(full_model)
+#all VIFs are between 1 and 2 which is fine.
+
+#Step:  AIC=255.7
+#DEATH_EVENT ~ anaemia + sex + time + age + creatinine_phosphokinase + 
+   # ejection_fraction + serum_creatinine + serum_sodium
+#Model chosen was above
+
+```
+
+#Logistic Regression
+```{r}
+
+step_model=glm(formula = DEATH_EVENT ~ time + anaemia + sex + age + creatinine_phosphokinase + 
+    ejection_fraction + serum_creatinine + serum_sodium, family = "binomial", 
+    data = heart.tr)
+
+summary(step_model)#AIC is 255.7, sex isnt important from here, so lets remove it
+
+step_model1=glm(formula = DEATH_EVENT ~ time + anaemia + age + creatinine_phosphokinase + 
+    ejection_fraction + serum_creatinine + serum_sodium, family = "binomial", 
+    data = heart.tr)
+summary(step_model1)#AIC is 256.16 with sex removed
+#plot(step_model1)
+
+
+library(caret)
+#trControlCV=trainControl(method="repeatedCV",number=10,repeats =100)
+
+#set.seed(123)
+
+#LogisitcFitCV<-train(as.factor(DEATH_EVENT) ~ time + anaemia + age + creatinine_phosphokinase + ejection_fraction + serum_creatinine + serum_sodium,
+                  # data=heart.tr,
+                   #method="glm",
+                   #family="binomial",
+                   #trControl=trControlCV)
+#LogisitcFitCV
+
+#trControlLOOCV=trainControl(method="LOOCV",number=100)
+
+
+LogisticFitLOOCV<-train(as.factor(DEATH_EVENT) ~ time + anaemia + age + creatinine_phosphokinase + ejection_fraction + serum_creatinine + serum_sodium,
+                   data=heart.tr,
+                   method="glm",
+                   family="binomial",
+                   metric="Accuracy",
+                   trControl=trainControl(method = "LOOCV",number = 100))
+LogisticFitLOOCV
+LogisticFitLOOCV$resampledCM
+LogisticFitLOOCV$resample
+
+#81.47% accuracy over 100 runs for repeatedcv, quite good?
+#80.76% accuracy for LOOCV with 100 repeats.
+
+#Now AUC
+library(pROC)
+
+#set.seed(1)
+#predictionsLogisticCV<-predict(LogisitcFitCV,newdata = heart.te,type = "prob")
+#auc<-auc(heart.te$DEATH_EVENT,predictionsLogisticCV[,2])
+#print(paste("AUC of Logistic Model with CV:", auc))
+
+
+predictionsLogisticLOOCV<-predict(LogisticFitLOOCV,newdata = heart.te,type = "prob")
+aucLog<-auc(heart.te$DEATH_EVENT,predictionsLogisticLOOCV[,2])
+print(paste("AUC of Logistic Model with CV:", aucLog))
+#AUC of Logistic with repeatedcv is 82.67%
+#AUC of Logistic with LOOCV is the same, 82.67%.
+
+#NOw accuracy, confusion matrix bs
+##prediction with class test
+set.seed(1)
+LogisticPred<-predict(LogisticFitLOOCV,heart.te,type = "raw")
+t<-table(LogisticPred,as.factor(heart.te$DEATH_EVENT))
+t
+#Confusion matrix accuracy is 75.94%. with 7 false negatives. quite good. 
+
+
+LogisticFitLOOCV$results
+#LogisticFitLOOCV$resample$
+
+varImp(LogisticFitLOOCV)
+LogisticFitLOOCV$finalModel
+```
+
+
+
+Decision Tree
+```{r}
+
+#TreeSplit
+set.seed(1)
+splitnoscale <- sample(1:nrow(balanced.df), 0.8 * nrow(balanced.df)) 
+heart.trnoscale <- balanced.df[splitnoscale, ]
+heart.tenoscale <- balanced.df[-splitnoscale, ]
+
+
+
+
+
+library(rpart)
+
+tree.heart<-rpart(DEATH_EVENT~.,data=heart.trnoscale,method="class")
+plot(tree.heart)
+text(tree.heart)
+summary(tree.heart)
+
+##prediction with class test
+set.seed(1)
+predictionstree<-predict(tree.heart,heart.tenoscale,type = "class")
+TreeTable<-table(predictionstree,heart.tenoscale$DEATH_EVENT)
+
+TreeTable
+#accuracy is 77.21%. :(
+
+library(pROC)
+set.seed(1)
+predictionswithprobs<-predict(tree.heart,heart.tenoscale,type="prob")
+auc1<-auc(heart.tenoscale$DEATH_EVENT,predictionswithprobs[,2])
+plot(roc(heart.tenoscale$DEATH_EVENT,predictionswithprobs[,2]))
+auc1
+#AUC is 83.83%
+
+
+
+
+
+
+#Now onto pruning my tree with LOOCV 100 repetitions. 
+
+#Tree with train
+#trControlLOOCVTree=trainControl(method="LOOCV",number=100)
+#levels(heart.trnoscale$DEATH_EVENT)<-make.names(levels(factor(heart.trnoscale$DEATH_EVENT)))
+set.seed(1)
+Tree.Heart1<-caret::train(as.factor(DEATH_EVENT)~.,data=heart.trnoscale,method="rpart",trControl=trainControl(method = "LOOCV",number=100))
+ggplot(Tree.Heart1)
+Tree.Heart1$bestTune
+Tree.Heart1$bestTune
+#best cp from LOOCV 100 repetitions is 0.04516129.
+
+
+
+#PrunedTree
+library(rpart)
+library(rpart.plot)
+rpart.plot(Tree.Heart1$finalModel,uniform = TRUE,main="Decision Tree")
+#text(Tree.Heart1,digits=3)
+summary(Tree.Heart1)
+Tree.Heart1$finalModel
+
+
+set.seed(1)
+treepredict<-predict(Tree.Heart1$finalModel,heart.tenoscale,type="class")
+
+TreeTableagain<-table(treepredict,as.factor(heart.tenoscale$DEATH_EVENT))
+TreeTableagain
+#Accuracy went up to 78.48%. :)
+#NEED ROC CURVE.
+
+
+set.seed(1)
+predictionswithprobstree<-predict(Tree.Heart1$finalModel,heart.tenoscale,type="prob")
+auctree<-auc(heart.tenoscale$DEATH_EVENT,predictionswithprobstree[,2])
+plot(roc(heart.tenoscale$DEATH_EVENT,predictionswithprobstree[,2]))
+auctree
+varImp(Tree.Heart1)
+#AUC is 82.54%.
+#So for the pruned model, the accuracy went up by 1%. From 77.21% to 78.48%. But the AUC, went from 83.83% to 82.54%.
+
+
+#Pruned tree
+#Pruning test
+set.seed(1)
+summary(tree.heart)
+plotcp(tree.heart)
+tree.heart$variable.importance
+prunedtesttree<-prune(tree.heart,cp=.011)
+plot(prunedtesttree)
+text(prunedtesttree,pretty=0)
+#summary(prunedtesttree)
+#CP of .026 has smallest error with size of tree being 4. After that on CP plot,
+#not much improvement for error. Further testing will be done.
+
+
+
+
+ames_dt2 <- rpart(
+    formula = DEATH_EVENT ~ .,
+    data    = heart.trnoscale,
+    method  = "anova", 
+    control = list(cp = 0, xval = 10)
+)
+
+plotcp(ames_dt2)
+abline(v = 11, lty = "dashed")
+
+
+tree.heart$cptable
+
+# caret cross validation results
+ames_dt3 <- train(
+  as.factor(DEATH_EVENT) ~ .,
+  data = heart.trnoscale,
+  method = "rpart",
+  trControl = trainControl(method = "LOOCV", number = 100),
+  tuneLength = 20
+)
+
+ggplot(ames_dt3)
+
+```
+
+
+
+
+```{r}
+#Random Forest
+library(caret)
+set.seed(1)
+RF.Heart1<-train(as.factor(DEATH_EVENT)~.,data=heart.trnoscale,method="rf",metric="Accuracy",trControl=trainControl(method = "LOOCV",number = 100))
+RF.Heart1
+varImp(RF.Heart1)
+#predictions with class
+#library(pROC)
+set.seed(1)
+rf.pred=predict(RF.Heart1,heart.tenoscale,type="raw")
+t3<-table(rf.pred,heart.tenoscale$DEATH_EVENT)
+t3
+#89.87% Accuracy on table, with 6 false negatives. Woo! Overfitting?
+
+library(pROC)
+set.seed(1)
+predictionswithprobrf<-predict(RF.Heart1,heart.tenoscale,type="prob")
+aucRF<-auc(as.factor(heart.tenoscale$DEATH_EVENT),predictionswithprobrf[,2])
+plot(roc(as.factor(heart.tenoscale$DEATH_EVENT),predictionswithprobrf[,2]))
+aucRF
+#AUC is 97.23% for RandomForest. 
+
+summary(RF.Heart1)
+
+RF.Heart1$results
+
+
+#plot(varImp(RF.Heart1),varImp(fit.xgbTree),varImp(LogisticFitLOOCV),varImp(Tree.Heart1))
+
+
+
+```
+
+
+
+
+```{r}
+#XG Boost
+
+library(caret)
+library(xgboost)
+
+
+#caret
+set.seed(1992)
+fit.xgbTree <- train(as.factor(DEATH_EVENT)~., data=heart.trnoscale, method="xgbTree",
+                    metric="Accuracy", trControl=trainControl(method="LOOCV",number = 100),verbosity=0)
+
+
+mean(fit.xgbTree$results$Accuracy)
+varImp(fit.xgbTree)
+
+#mean of Accuracy runs is 90.47%.
+
+
+fit.xgbTree
+
+
+#library(pROC)
+#THIS IS TABLE
+set.seed(1)
+xgb.pred=predict(fit.xgbTree,heart.tenoscale,type="raw")
+t4<-table(xgb.pred,heart.tenoscale$DEATH_EVENT)
+t4
+#88.61 Accuracy Rate.
+
+
+library(pROC)
+set.seed(1)
+predictionswithprobXGB<-predict(fit.xgbTree,heart.tenoscale,type="prob")
+aucXGB<-auc(as.factor(heart.tenoscale$DEATH_EVENT),predictionswithprobXGB[,2])
+plot(roc(as.factor(heart.tenoscale$DEATH_EVENT),predictionswithprobXGB[,2]))
+aucRF
+#AUC
+
+
+
+
+```
+
+```{r}
+library(pROC)
+aucvals<-c(aucRF, aucXGB,auctree,aucLog)
+names<-c("RF", "XGBoost", "Tree","Logistic")
+
+aucplot<-barplot(aucvals, names.arg = names, col = "green",
+        ylim = c(0, 1), ylab = "AUC", xlab = "Models",
+        main = "AUC Comparison")
+
+values<-c(0.97,0.91,0.83,0.83)
+names<-c("RF AUC", "XGBoost AUC", "Logistic AUC", "Tree AUC")
+
+AUCTable<-data.frame(Name=names,Value=values)
+print(AUCTable)
+
+
+
+par(mfrow=c(2,2))
+plot(varImp(RF.Heart1))
+plot(varImp(Tree.Heart1))
+plot(varImp(LogisticFitLOOCV))
+plot(varImp(fit.xgbTree))
+```
+
